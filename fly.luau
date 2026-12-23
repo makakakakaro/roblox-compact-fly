@@ -8,9 +8,6 @@ local playerGui = player:WaitForChild("PlayerGui")
 
 -- Настройки
 local DEFAULT_SPEED = 60
-local MIN_SPEED = 10
-local MAX_SPEED = 200
-local SPEED_STEP = 10
 local SMOOTHNESS = 10
 
 -- Состояние
@@ -27,6 +24,7 @@ local flyAttachment = nil
 local linearVelocity = nil
 local alignOrientation = nil
 local boundJumpBtn = nil
+local globalConns = {}
 
 -- Цвета
 local COLOR_BG = Color3.fromRGB(20, 22, 30)
@@ -36,6 +34,7 @@ local COLOR_MUTED = Color3.fromRGB(150, 160, 185)
 local COLOR_OFF = Color3.fromRGB(52, 57, 74)
 local COLOR_ON = Color3.fromRGB(56, 196, 134)
 local COLOR_BTN = Color3.fromRGB(36, 40, 56)
+local COLOR_DANGER = Color3.fromRGB(220, 74, 88)
 
 -- Удаление старой копии меню
 local existing = playerGui:FindFirstChild("CompactFlyGui")
@@ -62,18 +61,18 @@ controlsGui.IgnoreGuiInset = true
 controlsGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 controlsGui.Parent = playerGui
 
-local FULL_SIZE = UDim2.fromOffset(190, 92)
-local MINI_SIZE = UDim2.fromOffset(132, 32)
-local MIN_WIDTH = 164
-local MIN_HEIGHT = 86
-local MAX_WIDTH = 340
-local MAX_HEIGHT = 220
+local FULL_SIZE = UDim2.fromOffset(184, 72)
+local MINI_SIZE = UDim2.fromOffset(150, 32)
+local MIN_WIDTH = 156
+local MIN_HEIGHT = 64
+local MAX_WIDTH = 320
+local MAX_HEIGHT = 180
 local currentFullSize = FULL_SIZE
 
 local mainFrame = Instance.new("Frame")
 mainFrame.Name = "Main"
 mainFrame.Size = FULL_SIZE
-mainFrame.Position = UDim2.new(0.5, -95, 0.12, 0)
+mainFrame.Position = UDim2.new(0.5, -92, 0.12, 0)
 mainFrame.BackgroundColor3 = COLOR_BG
 mainFrame.BackgroundTransparency = 0.08
 mainFrame.BorderSizePixel = 0
@@ -99,7 +98,7 @@ titleBar.Active = true
 titleBar.Parent = mainFrame
 
 local titleLabel = Instance.new("TextLabel")
-titleLabel.Size = UDim2.new(1, -40, 1, 0)
+titleLabel.Size = UDim2.new(1, -72, 1, 0)
 titleLabel.Position = UDim2.fromOffset(12, 0)
 titleLabel.BackgroundTransparency = 1
 titleLabel.Font = Enum.Font.GothamSemibold
@@ -109,20 +108,26 @@ titleLabel.TextSize = 12
 titleLabel.TextXAlignment = Enum.TextXAlignment.Left
 titleLabel.Parent = titleBar
 
-local collapseBtn = Instance.new("TextButton")
-collapseBtn.Size = UDim2.fromOffset(26, 22)
-collapseBtn.Position = UDim2.new(1, -32, 0, 5)
-collapseBtn.BackgroundColor3 = COLOR_BTN
-collapseBtn.Font = Enum.Font.GothamBold
-collapseBtn.Text = "–"
-collapseBtn.TextColor3 = COLOR_TEXT
-collapseBtn.TextSize = 13
-collapseBtn.AutoButtonColor = false
-collapseBtn.Parent = titleBar
+local function makeHeaderButton(text, xOffset, bgColor)
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.fromOffset(24, 22)
+	btn.Position = UDim2.new(1, xOffset, 0, 5)
+	btn.BackgroundColor3 = bgColor
+	btn.Font = Enum.Font.GothamBold
+	btn.Text = text
+	btn.TextColor3 = COLOR_TEXT
+	btn.TextSize = 13
+	btn.AutoButtonColor = false
+	btn.Parent = titleBar
 
-local collapseCorner = Instance.new("UICorner")
-collapseCorner.CornerRadius = UDim.new(0, 6)
-collapseCorner.Parent = collapseBtn
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, 6)
+	c.Parent = btn
+	return btn
+end
+
+local collapseBtn = makeHeaderButton("–", -58, COLOR_BTN)
+local closeBtn = makeHeaderButton("×", -30, COLOR_BTN)
 
 -- Контейнер содержимого (скрывается при сворачивании)
 local content = Instance.new("Frame")
@@ -143,7 +148,7 @@ divider.Parent = content
 local statusLabel = Instance.new("TextLabel")
 statusLabel.AnchorPoint = Vector2.new(0, 0.5)
 statusLabel.Size = UDim2.new(1, -72, 0, 24)
-statusLabel.Position = UDim2.new(0, 12, 0.28, 0)
+statusLabel.Position = UDim2.new(0, 12, 0.5, 0)
 statusLabel.BackgroundTransparency = 1
 statusLabel.Font = Enum.Font.GothamMedium
 statusLabel.Text = "Выключен"
@@ -155,7 +160,7 @@ statusLabel.Parent = content
 local switchBtn = Instance.new("TextButton")
 switchBtn.AnchorPoint = Vector2.new(1, 0.5)
 switchBtn.Size = UDim2.fromOffset(44, 24)
-switchBtn.Position = UDim2.new(1, -12, 0.28, 0)
+switchBtn.Position = UDim2.new(1, -12, 0.5, 0)
 switchBtn.BackgroundColor3 = COLOR_OFF
 switchBtn.Text = ""
 switchBtn.AutoButtonColor = false
@@ -176,52 +181,82 @@ local knobCorner = Instance.new("UICorner")
 knobCorner.CornerRadius = UDim.new(1, 0)
 knobCorner.Parent = switchKnob
 
--- Скорость
-local speedLabel = Instance.new("TextLabel")
-speedLabel.AnchorPoint = Vector2.new(0, 0.5)
-speedLabel.Size = UDim2.new(1, -86, 0, 22)
-speedLabel.Position = UDim2.new(0, 12, 0.72, 0)
-speedLabel.BackgroundTransparency = 1
-speedLabel.Font = Enum.Font.Gotham
-speedLabel.Text = "Скорость: " .. tostring(flySpeed)
-speedLabel.TextColor3 = COLOR_MUTED
-speedLabel.TextSize = 11
-speedLabel.TextXAlignment = Enum.TextXAlignment.Left
-speedLabel.Parent = content
+-- Модальное предупреждение перед закрытием насовсем
+local confirmFrame = Instance.new("Frame")
+confirmFrame.Name = "ConfirmClose"
+confirmFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+confirmFrame.Size = UDim2.fromOffset(220, 102)
+confirmFrame.Position = UDim2.fromScale(0.5, 0.5)
+confirmFrame.BackgroundColor3 = COLOR_BG
+confirmFrame.BackgroundTransparency = 0.04
+confirmFrame.BorderSizePixel = 0
+confirmFrame.Active = true
+confirmFrame.Visible = false
+confirmFrame.ZIndex = 20
+confirmFrame.Parent = screenGui
 
-local function makeButton(parent, text, size, pos)
+local confirmCorner = Instance.new("UICorner")
+confirmCorner.CornerRadius = UDim.new(0, 12)
+confirmCorner.Parent = confirmFrame
+
+local confirmStroke = Instance.new("UIStroke")
+confirmStroke.Color = COLOR_DANGER
+confirmStroke.Thickness = 1.2
+confirmStroke.Transparency = 0.25
+confirmStroke.Parent = confirmFrame
+
+local confirmTitle = Instance.new("TextLabel")
+confirmTitle.Size = UDim2.new(1, -20, 0, 22)
+confirmTitle.Position = UDim2.fromOffset(10, 10)
+confirmTitle.BackgroundTransparency = 1
+confirmTitle.Font = Enum.Font.GothamSemibold
+confirmTitle.Text = "Закрыть меню?"
+confirmTitle.TextColor3 = COLOR_TEXT
+confirmTitle.TextSize = 13
+confirmTitle.ZIndex = 21
+confirmTitle.Parent = confirmFrame
+
+local confirmDesc = Instance.new("TextLabel")
+confirmDesc.Size = UDim2.new(1, -20, 0, 20)
+confirmDesc.Position = UDim2.fromOffset(10, 32)
+confirmDesc.BackgroundTransparency = 1
+confirmDesc.Font = Enum.Font.Gotham
+confirmDesc.Text = "Полёт будет отключён"
+confirmDesc.TextColor3 = COLOR_MUTED
+confirmDesc.TextSize = 11
+confirmDesc.ZIndex = 21
+confirmDesc.Parent = confirmFrame
+
+local function makeConfirmButton(text, xPos, bgColor)
 	local btn = Instance.new("TextButton")
-	btn.Size = size
-	btn.Position = pos
-	btn.BackgroundColor3 = COLOR_BTN
-	btn.Font = Enum.Font.GothamBold
+	btn.Size = UDim2.fromOffset(92, 28)
+	btn.Position = UDim2.new(0, xPos, 1, -38)
+	btn.BackgroundColor3 = bgColor
+	btn.Font = Enum.Font.GothamSemibold
 	btn.Text = text
 	btn.TextColor3 = COLOR_TEXT
 	btn.TextSize = 12
 	btn.AutoButtonColor = false
-	btn.Parent = parent
+	btn.ZIndex = 21
+	btn.Parent = confirmFrame
 
 	local c = Instance.new("UICorner")
-	c.CornerRadius = UDim.new(0, 7)
+	c.CornerRadius = UDim.new(0, 8)
 	c.Parent = btn
 	return btn
 end
 
-local minusBtn = makeButton(content, "-", UDim2.fromOffset(26, 22), UDim2.new(1, -42, 0.72, 0))
-minusBtn.AnchorPoint = Vector2.new(1, 0.5)
-local plusBtn = makeButton(content, "+", UDim2.fromOffset(26, 22), UDim2.new(1, -12, 0.72, 0))
-plusBtn.AnchorPoint = Vector2.new(1, 0.5)
+local cancelCloseBtn = makeConfirmButton("Отмена", 12, COLOR_BTN)
+local confirmCloseBtn = makeConfirmButton("Закрыть", 116, COLOR_DANGER)
 
 -- Масштабирование элементов меню при изменении размера
-local uiScale = 1
 local switchWidth = 44
 local switchHeight = 24
 local knobSize = 18
 local knobPad = 3
 
 local function applyMenuScale(width, height, isCollapsed)
-	local s = isCollapsed and 1 or math.clamp(math.min(width / 190, height / 92), 0.85, 1.85)
-	uiScale = s
+	local s = isCollapsed and 1 or math.clamp(math.min(width / 184, height / 72), 0.85, 1.85)
 
 	local titleH = math.round(32 * s)
 	local padX = math.round(12 * s)
@@ -229,13 +264,21 @@ local function applyMenuScale(width, height, isCollapsed)
 	titleLabel.Position = UDim2.fromOffset(padX, 0)
 	titleLabel.TextSize = math.round(12 * s)
 
-	local colW = math.round(26 * s)
-	local colH = math.round(22 * s)
-	collapseBtn.Size = UDim2.fromOffset(colW, colH)
-	collapseBtn.Position = UDim2.new(1, -colW - math.round(6 * s), 0.5, -math.floor(colH * 0.5))
+	local btnW = math.round(24 * s)
+	local btnH = math.round(22 * s)
+	local btnGap = math.round(4 * s)
+	local rightPad = math.round(6 * s)
+	local btnY = math.floor((titleH - btnH) * 0.5)
+
+	closeBtn.Size = UDim2.fromOffset(btnW, btnH)
+	closeBtn.Position = UDim2.new(1, -(btnW + rightPad), 0, btnY)
+	closeBtn.TextSize = math.round(13 * s)
+
+	collapseBtn.Size = UDim2.fromOffset(btnW, btnH)
+	collapseBtn.Position = UDim2.new(1, -(btnW * 2 + btnGap + rightPad), 0, btnY)
 	collapseBtn.TextSize = math.round(13 * s)
 
-	titleLabel.Size = UDim2.new(1, -(colW + padX + math.round(10 * s)), 1, 0)
+	titleLabel.Size = UDim2.new(1, -(btnW * 2 + btnGap + rightPad + padX + math.round(8 * s)), 1, 0)
 	content.Size = UDim2.new(1, 0, 1, -titleH)
 	content.Position = UDim2.fromOffset(0, titleH)
 	divider.Size = UDim2.new(1, -padX * 2, 0, 1)
@@ -247,31 +290,15 @@ local function applyMenuScale(width, height, isCollapsed)
 	knobSize = switchHeight - knobPad * 2
 
 	switchBtn.Size = UDim2.fromOffset(switchWidth, switchHeight)
-	switchBtn.Position = UDim2.new(1, -padX, 0.28, 0)
+	switchBtn.Position = UDim2.new(1, -padX, 0.5, 0)
 	switchKnob.Size = UDim2.fromOffset(knobSize, knobSize)
 	switchKnob.Position = flying
 		and UDim2.fromOffset(switchWidth - knobSize - knobPad, knobPad)
 		or UDim2.fromOffset(knobPad, knobPad)
 
-	statusLabel.Position = UDim2.new(0, padX, 0.28, 0)
+	statusLabel.Position = UDim2.new(0, padX, 0.5, 0)
 	statusLabel.Size = UDim2.new(1, -(switchWidth + padX * 2 + 8), 0, math.round(24 * s))
 	statusLabel.TextSize = math.round(12 * s)
-
-	local btnW = math.round(26 * s)
-	local btnH = math.round(22 * s)
-	local btnGap = math.round(4 * s)
-
-	plusBtn.Size = UDim2.fromOffset(btnW, btnH)
-	plusBtn.Position = UDim2.new(1, -padX, 0.72, 0)
-	plusBtn.TextSize = math.round(12 * s)
-
-	minusBtn.Size = UDim2.fromOffset(btnW, btnH)
-	minusBtn.Position = UDim2.new(1, -(padX + btnW + btnGap), 0.72, 0)
-	minusBtn.TextSize = math.round(12 * s)
-
-	speedLabel.Position = UDim2.new(0, padX, 0.72, 0)
-	speedLabel.Size = UDim2.new(1, -(btnW * 2 + btnGap + padX * 2 + 8), 0, math.round(22 * s))
-	speedLabel.TextSize = math.round(11 * s)
 end
 
 -- Треугольник изменения размера в правом нижнем углу меню
@@ -625,23 +652,23 @@ downBtn.InputBegan:Connect(function(input)
 	end
 end)
 
-UserInputService.InputEnded:Connect(function(input)
+table.insert(globalConns, UserInputService.InputEnded:Connect(function(input)
 	if input == activeJumpInput then
 		releaseJump()
 	end
 	if input == activeDownInput then
 		releaseDown()
 	end
-end)
+end))
 
-UserInputService.TouchEnded:Connect(function(input)
+table.insert(globalConns, UserInputService.TouchEnded:Connect(function(input)
 	if input == activeJumpInput then
 		releaseJump()
 	end
 	if input == activeDownInput then
 		releaseDown()
 	end
-end)
+end))
 
 local function updateUI()
 	local ti = TweenInfo.new(0.18, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
@@ -855,18 +882,38 @@ local function toggleFly()
 	end
 end
 
+-- Полное закрытие меню и отключение скрипта
+local function destroyAll()
+	stopFly()
+	if jumpMoveTween then
+		jumpMoveTween:Cancel()
+		jumpMoveTween = nil
+	end
+	if movedJumpBtn and movedJumpBtn.Parent and originalJumpPos then
+		movedJumpBtn.Position = originalJumpPos
+	end
+	for _, conn in ipairs(globalConns) do
+		if conn.Connected then
+			conn:Disconnect()
+		end
+	end
+	table.clear(globalConns)
+	screenGui:Destroy()
+	controlsGui:Destroy()
+end
+
 -- Кнопки меню
 switchBtn.Activated:Connect(toggleFly)
 
-minusBtn.Activated:Connect(function()
-	flySpeed = math.max(MIN_SPEED, flySpeed - SPEED_STEP)
-	speedLabel.Text = "Скорость: " .. tostring(flySpeed)
+closeBtn.Activated:Connect(function()
+	confirmFrame.Visible = true
 end)
 
-plusBtn.Activated:Connect(function()
-	flySpeed = math.min(MAX_SPEED, flySpeed + SPEED_STEP)
-	speedLabel.Text = "Скорость: " .. tostring(flySpeed)
+cancelCloseBtn.Activated:Connect(function()
+	confirmFrame.Visible = false
 end)
+
+confirmCloseBtn.Activated:Connect(destroyAll)
 
 -- Сворачивание меню
 collapseBtn.Activated:Connect(function()
@@ -882,16 +929,16 @@ collapseBtn.Activated:Connect(function()
 end)
 
 -- Обновление позиции кнопки спуска при изменении размера экрана
-controlsGui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+table.insert(globalConns, controlsGui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
 	if flying then
 		positionDownButton()
 	end
-end)
+end))
 
 -- Сброс при возрождении
-player.CharacterAdded:Connect(function()
+table.insert(globalConns, player.CharacterAdded:Connect(function()
 	stopFly()
-end)
+end))
 
 -- Перетаскивание меню и изменение размера за треугольник (тач и мышь)
 local dragging = false
@@ -936,7 +983,7 @@ resizeHandle.InputBegan:Connect(function(input)
 	end
 end)
 
-UserInputService.InputEnded:Connect(function(input)
+table.insert(globalConns, UserInputService.InputEnded:Connect(function(input)
 	if input == dragInput then
 		dragging = false
 		dragInput = nil
@@ -946,9 +993,9 @@ UserInputService.InputEnded:Connect(function(input)
 		resizeInput = nil
 		setResizeColor(COLOR_MUTED, 0.25)
 	end
-end)
+end))
 
-UserInputService.InputChanged:Connect(function(input)
+table.insert(globalConns, UserInputService.InputChanged:Connect(function(input)
 	if input.UserInputType ~= Enum.UserInputType.Touch
 		and input.UserInputType ~= Enum.UserInputType.MouseMovement then
 		return
@@ -970,4 +1017,4 @@ UserInputService.InputChanged:Connect(function(input)
 			startPos.Y.Offset + delta.Y
 		)
 	end
-end)
+end))
