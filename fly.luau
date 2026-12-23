@@ -22,9 +22,11 @@ local goingUp = false
 local goingDown = false
 
 local renderConn = nil
+local jumpBeganConn = nil
 local flyAttachment = nil
 local linearVelocity = nil
 local alignOrientation = nil
+local boundJumpBtn = nil
 
 -- Цвета
 local COLOR_BG = Color3.fromRGB(20, 22, 30)
@@ -34,27 +36,39 @@ local COLOR_MUTED = Color3.fromRGB(150, 160, 185)
 local COLOR_OFF = Color3.fromRGB(52, 57, 74)
 local COLOR_ON = Color3.fromRGB(56, 196, 134)
 local COLOR_BTN = Color3.fromRGB(36, 40, 56)
-local COLOR_BTN_ACTIVE = Color3.fromRGB(56, 196, 134)
 
 -- Удаление старой копии меню
 local existing = playerGui:FindFirstChild("CompactFlyGui")
 if existing then
 	existing:Destroy()
 end
+local existingControls = playerGui:FindFirstChild("CompactFlyControlsGui")
+if existingControls then
+	existingControls:Destroy()
+end
 
+-- Основное компактное меню
 local screenGui = Instance.new("ScreenGui")
 screenGui.Name = "CompactFlyGui"
 screenGui.ResetOnSpawn = false
 screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 screenGui.Parent = playerGui
 
-local FULL_SIZE = UDim2.fromOffset(196, 126)
+-- Отдельный ScreenGui для кнопки снижения (чтобы совпадать по координатам с TouchGui)
+local controlsGui = Instance.new("ScreenGui")
+controlsGui.Name = "CompactFlyControlsGui"
+controlsGui.ResetOnSpawn = false
+controlsGui.IgnoreGuiInset = true
+controlsGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+controlsGui.Parent = playerGui
+
+local FULL_SIZE = UDim2.fromOffset(190, 92)
 local MINI_SIZE = UDim2.fromOffset(132, 32)
 
 local mainFrame = Instance.new("Frame")
 mainFrame.Name = "Main"
 mainFrame.Size = FULL_SIZE
-mainFrame.Position = UDim2.new(0.5, -98, 0.12, 0)
+mainFrame.Position = UDim2.new(0.5, -95, 0.12, 0)
 mainFrame.BackgroundColor3 = COLOR_BG
 mainFrame.BackgroundTransparency = 0.08
 mainFrame.BorderSizePixel = 0
@@ -158,7 +172,7 @@ knobCorner.Parent = switchKnob
 -- Скорость
 local speedLabel = Instance.new("TextLabel")
 speedLabel.Size = UDim2.fromOffset(100, 22)
-speedLabel.Position = UDim2.fromOffset(12, 36)
+speedLabel.Position = UDim2.fromOffset(12, 34)
 speedLabel.BackgroundTransparency = 1
 speedLabel.Font = Enum.Font.Gotham
 speedLabel.Text = "Скорость: " .. tostring(flySpeed)
@@ -185,12 +199,140 @@ local function makeButton(parent, text, size, pos)
 	return btn
 end
 
-local minusBtn = makeButton(content, "-", UDim2.fromOffset(26, 22), UDim2.new(1, -68, 0, 36))
-local plusBtn = makeButton(content, "+", UDim2.fromOffset(26, 22), UDim2.new(1, -38, 0, 36))
+local minusBtn = makeButton(content, "-", UDim2.fromOffset(26, 22), UDim2.new(1, -68, 0, 34))
+local plusBtn = makeButton(content, "+", UDim2.fromOffset(26, 22), UDim2.new(1, -38, 0, 34))
 
--- Кнопки вверх / вниз для телефона
-local downBtn = makeButton(content, "▼ Вниз", UDim2.fromOffset(82, 24), UDim2.fromOffset(12, 64))
-local upBtn = makeButton(content, "▲ Вверх", UDim2.fromOffset(82, 24), UDim2.new(1, -94, 0, 64))
+-- Кнопка приседа / спуска (перевёрнутая кнопка прыжка, как в Minecraft)
+local downBtn = Instance.new("TextButton")
+downBtn.Name = "CrouchDownButton"
+downBtn.Size = UDim2.fromOffset(58, 58)
+downBtn.Position = UDim2.new(1, -82, 1, -70)
+downBtn.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+downBtn.BackgroundTransparency = 0.55
+downBtn.Font = Enum.Font.GothamBold
+downBtn.Text = "▼"
+downBtn.TextColor3 = Color3.new(1, 1, 1)
+downBtn.TextTransparency = 0.15
+downBtn.TextSize = 24
+downBtn.AutoButtonColor = false
+downBtn.Visible = false
+downBtn.Parent = controlsGui
+
+local downCorner = Instance.new("UICorner")
+downCorner.CornerRadius = UDim.new(1, 0)
+downCorner.Parent = downBtn
+
+local downStroke = Instance.new("UIStroke")
+downStroke.Color = Color3.new(1, 1, 1)
+downStroke.Thickness = 2
+downStroke.Transparency = 0.65
+downStroke.Parent = downBtn
+
+-- Поиск нативной кнопки прыжка Roblox
+local function getJumpButton()
+	local touchGui = playerGui:FindFirstChild("TouchGui")
+	if not touchGui then return nil, nil end
+	local controlFrame = touchGui:FindFirstChild("TouchControlFrame")
+	if not controlFrame then return nil, touchGui end
+	return controlFrame:FindFirstChild("JumpButton"), touchGui
+end
+
+-- Позиционирование кнопки спуска прямо под кнопкой прыжка
+local function positionDownButton()
+	local jumpBtn, touchGui = getJumpButton()
+	if not jumpBtn then
+		downBtn.Size = UDim2.fromOffset(58, 58)
+		downBtn.Position = UDim2.new(1, -82, 1, -70)
+		return
+	end
+
+	controlsGui.IgnoreGuiInset = touchGui.IgnoreGuiInset
+
+	local absPos = jumpBtn.AbsolutePosition
+	local absSize = jumpBtn.AbsoluteSize
+	local viewSize = controlsGui.AbsoluteSize
+	local gap = 8
+
+	-- Под кнопкой прыжка, если хватает места до нижнего края экрана;
+	-- иначе чуть уменьшаем и прижимаем вплотную снизу (чтобы не ушла за экран)
+	local spaceBelow = viewSize.Y - (absPos.Y + absSize.Y) - 6
+	if spaceBelow >= 44 then
+		local size = math.min(absSize.X, spaceBelow - gap)
+		size = math.max(38, size)
+		downBtn.Size = UDim2.fromOffset(size, size)
+		downBtn.Position = UDim2.fromOffset(
+			absPos.X + (absSize.X - size) * 0.5,
+			absPos.Y + absSize.Y + gap
+		)
+	else
+		-- Если снизу совсем мало места, ставим слева от прыжка внизу
+		local size = math.max(44, math.floor(absSize.X * 0.85))
+		downBtn.Size = UDim2.fromOffset(size, size)
+		downBtn.Position = UDim2.fromOffset(
+			absPos.X - size - gap,
+			absPos.Y + (absSize.Y - size) * 0.5
+		)
+	end
+end
+
+-- Привязка удержания к кнопке прыжка (вверх)
+local activeJumpInput = nil
+local function unbindJumpButton()
+	if jumpBeganConn then
+		jumpBeganConn:Disconnect()
+		jumpBeganConn = nil
+	end
+	boundJumpBtn = nil
+	activeJumpInput = nil
+	goingUp = false
+end
+
+local function bindJumpButton()
+	local jumpBtn = getJumpButton()
+	if not jumpBtn or jumpBtn == boundJumpBtn then return end
+
+	unbindJumpButton()
+	boundJumpBtn = jumpBtn
+
+	jumpBeganConn = jumpBtn.InputBegan:Connect(function(input)
+		if not flying then return end
+		if input.UserInputType == Enum.UserInputType.Touch
+			or input.UserInputType == Enum.UserInputType.MouseButton1 then
+			activeJumpInput = input
+			goingUp = true
+		end
+	end)
+end
+
+-- Привязка удержания к кнопке приседа / спуска (вниз)
+local activeDownInput = nil
+downBtn.InputBegan:Connect(function(input)
+	if not flying then return end
+	if input.UserInputType == Enum.UserInputType.Touch
+		or input.UserInputType == Enum.UserInputType.MouseButton1 then
+		activeDownInput = input
+		goingDown = true
+		downBtn.BackgroundColor3 = COLOR_ON
+		downBtn.BackgroundTransparency = 0.25
+		downStroke.Color = COLOR_ON
+		downStroke.Transparency = 0.2
+	end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+	if input == activeJumpInput then
+		activeJumpInput = nil
+		goingUp = false
+	end
+	if input == activeDownInput then
+		activeDownInput = nil
+		goingDown = false
+		downBtn.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+		downBtn.BackgroundTransparency = 0.55
+		downStroke.Color = Color3.new(1, 1, 1)
+		downStroke.Transparency = 0.65
+	end
+end)
 
 local function updateUI()
 	local ti = TweenInfo.new(0.18, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
@@ -200,12 +342,15 @@ local function updateUI()
 		TweenService:Create(switchBtn, ti, { BackgroundColor3 = COLOR_ON }):Play()
 		TweenService:Create(switchKnob, ti, { Position = UDim2.fromOffset(23, 3) }):Play()
 		TweenService:Create(mainStroke, ti, { Color = COLOR_ON, Transparency = 0.35 }):Play()
+		positionDownButton()
+		downBtn.Visible = true
 	else
 		statusLabel.Text = "Выключен"
 		statusLabel.TextColor3 = COLOR_MUTED
 		TweenService:Create(switchBtn, ti, { BackgroundColor3 = COLOR_OFF }):Play()
 		TweenService:Create(switchKnob, ti, { Position = UDim2.fromOffset(3, 3) }):Play()
 		TweenService:Create(mainStroke, ti, { Color = COLOR_BORDER, Transparency = 0.3 }):Play()
+		downBtn.Visible = false
 	end
 end
 
@@ -213,7 +358,11 @@ local function stopFly()
 	flying = false
 	goingUp = false
 	goingDown = false
+	activeJumpInput = nil
+	activeDownInput = nil
 	currentVelocity = Vector3.zero
+
+	unbindJumpButton()
 
 	if renderConn then
 		renderConn:Disconnect()
@@ -240,8 +389,10 @@ local function stopFly()
 		end
 	end
 
-	downBtn.BackgroundColor3 = COLOR_BTN
-	upBtn.BackgroundColor3 = COLOR_BTN
+	downBtn.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+	downBtn.BackgroundTransparency = 0.55
+	downStroke.Color = Color3.new(1, 1, 1)
+	downStroke.Transparency = 0.65
 	updateUI()
 end
 
@@ -255,6 +406,8 @@ local function startFly()
 
 	stopFly()
 	flying = true
+	bindJumpButton()
+	positionDownButton()
 
 	local att = Instance.new("Attachment")
 	att.Name = "FlyAttachment"
@@ -289,13 +442,32 @@ local function startFly()
 			return
 		end
 
-		-- Джойстик на телефоне и WASD на ПК оба управляют humanoid.MoveDirection
+		-- Перепривязка если TouchGui пересоздался
+		if not boundJumpBtn or not boundJumpBtn.Parent then
+			bindJumpButton()
+			positionDownButton()
+		end
+
+		-- Джойстик на телефоне и WASD на ПК управляют MoveDirection
 		local moveDir = humanoid.MoveDirection
 		local vertical = 0
-		if goingUp then
+
+		local upPressed = goingUp
+		local downPressed = goingDown
+		if not UserInputService:GetFocusedTextBox() then
+			if UserInputService:IsKeyDown(Enum.KeyCode.Space) then
+				upPressed = true
+			end
+			if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift)
+				or UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then
+				downPressed = true
+			end
+		end
+
+		if upPressed then
 			vertical += 1
 		end
-		if goingDown then
+		if downPressed then
 			vertical -= 1
 		end
 
@@ -320,7 +492,7 @@ local function toggleFly()
 	end
 end
 
--- Кнопки
+-- Кнопки меню
 switchBtn.Activated:Connect(toggleFly)
 
 minusBtn.Activated:Connect(function()
@@ -344,33 +516,11 @@ collapseBtn.Activated:Connect(function()
 	}):Play()
 end)
 
--- Удержание кнопок вверх/вниз (работает с тачем)
-local function bindHoldButton(btn, onChange)
-	local activeInput = nil
-	btn.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.Touch
-			or input.UserInputType == Enum.UserInputType.MouseButton1 then
-			activeInput = input
-			btn.BackgroundColor3 = COLOR_BTN_ACTIVE
-			onChange(true)
-		end
-	end)
-
-	UserInputService.InputEnded:Connect(function(input)
-		if input == activeInput then
-			activeInput = nil
-			btn.BackgroundColor3 = COLOR_BTN
-			onChange(false)
-		end
-	end)
-end
-
-bindHoldButton(upBtn, function(state)
-	goingUp = state
-end)
-
-bindHoldButton(downBtn, function(state)
-	goingDown = state
+-- Обновление позиции кнопки спуска при изменении размера экрана
+controlsGui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+	if flying then
+		positionDownButton()
+	end
 end)
 
 -- Сброс при возрождении
