@@ -61,18 +61,20 @@ controlsGui.IgnoreGuiInset = true
 controlsGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 controlsGui.Parent = playerGui
 
-local FULL_SIZE = UDim2.fromOffset(184, 72)
+local FULL_SIZE = UDim2.fromOffset(196, 94)
 local MINI_SIZE = UDim2.fromOffset(150, 32)
-local MIN_WIDTH = 156
-local MIN_HEIGHT = 64
-local MAX_WIDTH = 320
-local MAX_HEIGHT = 180
+local MIN_WIDTH = 168
+local MIN_HEIGHT = 86
+local MAX_WIDTH = 340
+local MAX_HEIGHT = 220
+local SPEED_STEP = 10
+local MIN_SPEED = 1
 local currentFullSize = FULL_SIZE
 
 local mainFrame = Instance.new("Frame")
 mainFrame.Name = "Main"
 mainFrame.Size = FULL_SIZE
-mainFrame.Position = UDim2.new(0.5, -92, 0.12, 0)
+mainFrame.Position = UDim2.new(0.5, -98, 0.12, 0)
 mainFrame.BackgroundColor3 = COLOR_BG
 mainFrame.BackgroundTransparency = 0.08
 mainFrame.BorderSizePixel = 0
@@ -148,7 +150,7 @@ divider.Parent = content
 local statusLabel = Instance.new("TextLabel")
 statusLabel.AnchorPoint = Vector2.new(0, 0.5)
 statusLabel.Size = UDim2.new(1, -72, 0, 24)
-statusLabel.Position = UDim2.new(0, 12, 0.5, 0)
+statusLabel.Position = UDim2.new(0, 12, 0.28, 0)
 statusLabel.BackgroundTransparency = 1
 statusLabel.Font = Enum.Font.GothamMedium
 statusLabel.Text = "Выключен"
@@ -160,7 +162,7 @@ statusLabel.Parent = content
 local switchBtn = Instance.new("TextButton")
 switchBtn.AnchorPoint = Vector2.new(1, 0.5)
 switchBtn.Size = UDim2.fromOffset(44, 24)
-switchBtn.Position = UDim2.new(1, -12, 0.5, 0)
+switchBtn.Position = UDim2.new(1, -12, 0.28, 0)
 switchBtn.BackgroundColor3 = COLOR_OFF
 switchBtn.Text = ""
 switchBtn.AutoButtonColor = false
@@ -180,6 +182,58 @@ switchKnob.Parent = switchBtn
 local knobCorner = Instance.new("UICorner")
 knobCorner.CornerRadius = UDim.new(1, 0)
 knobCorner.Parent = switchKnob
+
+-- Скорость (без верхнего лимита + ручной ввод)
+local speedLabel = Instance.new("TextLabel")
+speedLabel.AnchorPoint = Vector2.new(0, 0.5)
+speedLabel.Size = UDim2.fromOffset(58, 22)
+speedLabel.Position = UDim2.new(0, 12, 0.72, 0)
+speedLabel.BackgroundTransparency = 1
+speedLabel.Font = Enum.Font.Gotham
+speedLabel.Text = "Скорость:"
+speedLabel.TextColor3 = COLOR_MUTED
+speedLabel.TextSize = 11
+speedLabel.TextXAlignment = Enum.TextXAlignment.Left
+speedLabel.Parent = content
+
+local speedBox = Instance.new("TextBox")
+speedBox.AnchorPoint = Vector2.new(0, 0.5)
+speedBox.Size = UDim2.fromOffset(44, 20)
+speedBox.Position = UDim2.new(0, 68, 0.72, 0)
+speedBox.BackgroundColor3 = COLOR_BTN
+speedBox.Font = Enum.Font.GothamSemibold
+speedBox.Text = tostring(flySpeed)
+speedBox.PlaceholderText = "60"
+speedBox.TextColor3 = COLOR_TEXT
+speedBox.TextSize = 11
+speedBox.ClearTextOnFocus = false
+speedBox.Parent = content
+
+local speedBoxCorner = Instance.new("UICorner")
+speedBoxCorner.CornerRadius = UDim.new(0, 6)
+speedBoxCorner.Parent = speedBox
+
+local function makeContentButton(text, pos)
+	local btn = Instance.new("TextButton")
+	btn.AnchorPoint = Vector2.new(1, 0.5)
+	btn.Size = UDim2.fromOffset(24, 22)
+	btn.Position = pos
+	btn.BackgroundColor3 = COLOR_BTN
+	btn.Font = Enum.Font.GothamBold
+	btn.Text = text
+	btn.TextColor3 = COLOR_TEXT
+	btn.TextSize = 12
+	btn.AutoButtonColor = false
+	btn.Parent = content
+
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, 7)
+	c.Parent = btn
+	return btn
+end
+
+local minusBtn = makeContentButton("-", UDim2.new(1, -40, 0.72, 0))
+local plusBtn = makeContentButton("+", UDim2.new(1, -12, 0.72, 0))
 
 -- Модальное предупреждение перед закрытием насовсем
 local confirmFrame = Instance.new("Frame")
@@ -256,7 +310,7 @@ local knobSize = 18
 local knobPad = 3
 
 local function applyMenuScale(width, height, isCollapsed)
-	local s = isCollapsed and 1 or math.clamp(math.min(width / 184, height / 72), 0.85, 1.85)
+	local s = isCollapsed and 1 or math.clamp(math.min(width / 196, height / 94), 0.85, 1.85)
 
 	local titleH = math.round(32 * s)
 	local padX = math.round(12 * s)
@@ -290,15 +344,38 @@ local function applyMenuScale(width, height, isCollapsed)
 	knobSize = switchHeight - knobPad * 2
 
 	switchBtn.Size = UDim2.fromOffset(switchWidth, switchHeight)
-	switchBtn.Position = UDim2.new(1, -padX, 0.5, 0)
+	switchBtn.Position = UDim2.new(1, -padX, 0.28, 0)
 	switchKnob.Size = UDim2.fromOffset(knobSize, knobSize)
 	switchKnob.Position = flying
 		and UDim2.fromOffset(switchWidth - knobSize - knobPad, knobPad)
 		or UDim2.fromOffset(knobPad, knobPad)
 
-	statusLabel.Position = UDim2.new(0, padX, 0.5, 0)
+	statusLabel.Position = UDim2.new(0, padX, 0.28, 0)
 	statusLabel.Size = UDim2.new(1, -(switchWidth + padX * 2 + 8), 0, math.round(24 * s))
 	statusLabel.TextSize = math.round(12 * s)
+
+	local spBtnW = math.round(24 * s)
+	local spBtnH = math.round(22 * s)
+	local spGap = math.round(4 * s)
+
+	plusBtn.Size = UDim2.fromOffset(spBtnW, spBtnH)
+	plusBtn.Position = UDim2.new(1, -padX, 0.72, 0)
+	plusBtn.TextSize = math.round(12 * s)
+
+	minusBtn.Size = UDim2.fromOffset(spBtnW, spBtnH)
+	minusBtn.Position = UDim2.new(1, -(padX + spBtnW + spGap), 0.72, 0)
+	minusBtn.TextSize = math.round(12 * s)
+
+	local lblW = math.round(56 * s)
+	speedLabel.Position = UDim2.new(0, padX, 0.72, 0)
+	speedLabel.Size = UDim2.fromOffset(lblW, spBtnH)
+	speedLabel.TextSize = math.round(11 * s)
+
+	local boxX = padX + lblW + math.round(2 * s)
+	local boxW = math.max(math.round(36 * s), width - boxX - (padX + spBtnW * 2 + spGap + math.round(6 * s)))
+	speedBox.Position = UDim2.new(0, boxX, 0.72, 0)
+	speedBox.Size = UDim2.fromOffset(boxW, math.round(20 * s))
+	speedBox.TextSize = math.round(11 * s)
 end
 
 -- Треугольник изменения размера в правом нижнем углу меню
@@ -904,6 +981,24 @@ end
 
 -- Кнопки меню
 switchBtn.Activated:Connect(toggleFly)
+
+minusBtn.Activated:Connect(function()
+	flySpeed = math.max(MIN_SPEED, flySpeed - SPEED_STEP)
+	speedBox.Text = tostring(flySpeed)
+end)
+
+plusBtn.Activated:Connect(function()
+	flySpeed = flySpeed + SPEED_STEP
+	speedBox.Text = tostring(flySpeed)
+end)
+
+speedBox.FocusLost:Connect(function()
+	local num = tonumber(speedBox.Text)
+	if num and num >= MIN_SPEED then
+		flySpeed = math.floor(num)
+	end
+	speedBox.Text = tostring(flySpeed)
+end)
 
 closeBtn.Activated:Connect(function()
 	confirmFrame.Visible = true
