@@ -300,7 +300,76 @@ local function getJumpButton()
 	return controlFrame:FindFirstChild("JumpButton"), touchGui
 end
 
--- Адаптация размера и позиции кнопки спуска строго под кнопку прыжка
+-- Адаптация размера и позиции кнопки спуска и плавный сдвиг кнопки прыжка вверх
+local movedJumpBtn = nil
+local originalJumpPos = nil
+local originalJumpAbsPos = nil
+local jumpMoveTween = nil
+local isAnimatingJump = false
+
+local function getJumpShiftAmount(jumpBtn)
+	local h = math.max(40, jumpBtn.AbsoluteSize.Y)
+	local gap = math.clamp(math.floor(h * 0.12), 6, 14)
+	return h + gap
+end
+
+local function shiftJumpButton(up)
+	if up then
+		local jumpBtn = getJumpButton()
+		if not jumpBtn then return end
+
+		if movedJumpBtn ~= jumpBtn or not movedJumpBtn.Parent then
+			movedJumpBtn = jumpBtn
+			originalJumpPos = jumpBtn.Position
+			originalJumpAbsPos = jumpBtn.AbsolutePosition
+		end
+
+		if jumpMoveTween then
+			jumpMoveTween:Cancel()
+			jumpMoveTween = nil
+		end
+
+		local shift = getJumpShiftAmount(jumpBtn)
+		local targetPos = UDim2.new(
+			originalJumpPos.X.Scale,
+			originalJumpPos.X.Offset,
+			originalJumpPos.Y.Scale,
+			originalJumpPos.Y.Offset - shift
+		)
+
+		isAnimatingJump = true
+		jumpMoveTween = TweenService:Create(
+			jumpBtn,
+			TweenInfo.new(0.24, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
+			{ Position = targetPos }
+		)
+		jumpMoveTween.Completed:Connect(function()
+			isAnimatingJump = false
+			jumpMoveTween = nil
+		end)
+		jumpMoveTween:Play()
+	else
+		if movedJumpBtn and movedJumpBtn.Parent and originalJumpPos then
+			if jumpMoveTween then
+				jumpMoveTween:Cancel()
+				jumpMoveTween = nil
+			end
+
+			isAnimatingJump = true
+			jumpMoveTween = TweenService:Create(
+				movedJumpBtn,
+				TweenInfo.new(0.24, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
+				{ Position = originalJumpPos }
+			)
+			jumpMoveTween.Completed:Connect(function()
+				isAnimatingJump = false
+				jumpMoveTween = nil
+			end)
+			jumpMoveTween:Play()
+		end
+	end
+end
+
 local function positionDownButton()
 	local jumpBtn, touchGui = getJumpButton()
 	if not jumpBtn then
@@ -313,34 +382,29 @@ local function positionDownButton()
 
 	controlsGui.IgnoreGuiInset = touchGui.IgnoreGuiInset
 
-	local absPos = jumpBtn.AbsolutePosition
+	if movedJumpBtn ~= jumpBtn or not originalJumpAbsPos then
+		movedJumpBtn = jumpBtn
+		originalJumpPos = jumpBtn.Position
+		originalJumpAbsPos = jumpBtn.AbsolutePosition
+	end
+
 	local absSize = jumpBtn.AbsoluteSize
-	local viewSize = controlsGui.AbsoluteSize
 	local w = math.max(40, absSize.X)
 	local h = math.max(40, absSize.Y)
-	local gap = math.clamp(math.floor(h * 0.12), 6, 14)
 
 	-- Всегда делаем точно такого же размера, как кнопка прыжка
 	downBtn.Size = UDim2.fromOffset(w, h)
 	downBtn.TextSize = math.clamp(math.floor(math.min(w, h) * 0.4), 16, 48)
 	downStroke.Thickness = math.clamp(math.floor(math.min(w, h) * 0.03), 1.5, 3)
 
-	-- Ставим прямо под кнопкой прыжка, если помещается полностью;
-	-- иначе ставим слева от неё в том же размере, чтобы кнопка не уменьшалась и не уходила за экран
-	if absPos.Y + h + gap + h <= viewSize.Y - 4 then
-		downBtn.Position = UDim2.fromOffset(absPos.X, absPos.Y + h + gap)
-	else
-		local targetX = math.max(6, absPos.X - w - gap)
-		local targetY = math.clamp(absPos.Y, 6, math.max(6, viewSize.Y - h - 6))
-		downBtn.Position = UDim2.fromOffset(targetX, targetY)
-	end
+	-- Ставим прямо на исходное место кнопки прыжка (аккурат под сдвинутым вверх прыжком)
+	downBtn.Position = UDim2.fromOffset(originalJumpAbsPos.X, originalJumpAbsPos.Y)
 end
 
 -- Привязка удержания к кнопке прыжка (вверх) и кнопке приседа (вниз)
 local activeJumpInput = nil
 local jumpStateConn = nil
 local jumpSizeConn = nil
-local jumpPosConn = nil
 
 local activeDownInput = nil
 local downStateConn = nil
@@ -373,10 +437,6 @@ local function unbindJumpButton()
 		jumpSizeConn:Disconnect()
 		jumpSizeConn = nil
 	end
-	if jumpPosConn then
-		jumpPosConn:Disconnect()
-		jumpPosConn = nil
-	end
 	boundJumpBtn = nil
 	releaseJump()
 end
@@ -388,15 +448,11 @@ local function bindJumpButton()
 	unbindJumpButton()
 	boundJumpBtn = jumpBtn
 
-	-- Адаптация, если кнопка прыжка изменит размер или положение (например, поворот экрана)
+	-- Адаптация, если кнопка прыжка изменит размер (например, поворот экрана)
 	jumpSizeConn = jumpBtn:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
 		if flying then
 			positionDownButton()
-		end
-	end)
-	jumpPosConn = jumpBtn:GetPropertyChangedSignal("AbsolutePosition"):Connect(function()
-		if flying then
-			positionDownButton()
+			shiftJumpButton(true)
 		end
 	end)
 
@@ -462,6 +518,7 @@ local function updateUI()
 		TweenService:Create(switchKnob, ti, { Position = UDim2.fromOffset(23, 3) }):Play()
 		TweenService:Create(mainStroke, ti, { Color = COLOR_ON, Transparency = 0.35 }):Play()
 		positionDownButton()
+		shiftJumpButton(true)
 		downBtn.Visible = true
 	else
 		statusLabel.Text = "Выключен"
@@ -470,6 +527,7 @@ local function updateUI()
 		TweenService:Create(switchKnob, ti, { Position = UDim2.fromOffset(3, 3) }):Play()
 		TweenService:Create(mainStroke, ti, { Color = COLOR_BORDER, Transparency = 0.3 }):Play()
 		downBtn.Visible = false
+		shiftJumpButton(false)
 	end
 end
 
