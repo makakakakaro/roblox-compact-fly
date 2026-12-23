@@ -64,6 +64,11 @@ controlsGui.Parent = playerGui
 
 local FULL_SIZE = UDim2.fromOffset(190, 92)
 local MINI_SIZE = UDim2.fromOffset(132, 32)
+local MIN_WIDTH = 164
+local MIN_HEIGHT = 86
+local MAX_WIDTH = 340
+local MAX_HEIGHT = 220
+local currentFullSize = FULL_SIZE
 
 local mainFrame = Instance.new("Frame")
 mainFrame.Name = "Main"
@@ -136,8 +141,9 @@ divider.Parent = content
 
 -- Переключатель
 local statusLabel = Instance.new("TextLabel")
-statusLabel.Size = UDim2.fromOffset(100, 24)
-statusLabel.Position = UDim2.fromOffset(12, 7)
+statusLabel.AnchorPoint = Vector2.new(0, 0.5)
+statusLabel.Size = UDim2.new(1, -72, 0, 24)
+statusLabel.Position = UDim2.new(0, 12, 0.28, 0)
 statusLabel.BackgroundTransparency = 1
 statusLabel.Font = Enum.Font.GothamMedium
 statusLabel.Text = "Выключен"
@@ -147,8 +153,9 @@ statusLabel.TextXAlignment = Enum.TextXAlignment.Left
 statusLabel.Parent = content
 
 local switchBtn = Instance.new("TextButton")
+switchBtn.AnchorPoint = Vector2.new(1, 0.5)
 switchBtn.Size = UDim2.fromOffset(44, 24)
-switchBtn.Position = UDim2.new(1, -56, 0, 7)
+switchBtn.Position = UDim2.new(1, -12, 0.28, 0)
 switchBtn.BackgroundColor3 = COLOR_OFF
 switchBtn.Text = ""
 switchBtn.AutoButtonColor = false
@@ -171,8 +178,9 @@ knobCorner.Parent = switchKnob
 
 -- Скорость
 local speedLabel = Instance.new("TextLabel")
-speedLabel.Size = UDim2.fromOffset(100, 22)
-speedLabel.Position = UDim2.fromOffset(12, 34)
+speedLabel.AnchorPoint = Vector2.new(0, 0.5)
+speedLabel.Size = UDim2.new(1, -86, 0, 22)
+speedLabel.Position = UDim2.new(0, 12, 0.72, 0)
 speedLabel.BackgroundTransparency = 1
 speedLabel.Font = Enum.Font.Gotham
 speedLabel.Text = "Скорость: " .. tostring(flySpeed)
@@ -199,8 +207,47 @@ local function makeButton(parent, text, size, pos)
 	return btn
 end
 
-local minusBtn = makeButton(content, "-", UDim2.fromOffset(26, 22), UDim2.new(1, -68, 0, 34))
-local plusBtn = makeButton(content, "+", UDim2.fromOffset(26, 22), UDim2.new(1, -38, 0, 34))
+local minusBtn = makeButton(content, "-", UDim2.fromOffset(26, 22), UDim2.new(1, -42, 0.72, 0))
+minusBtn.AnchorPoint = Vector2.new(1, 0.5)
+local plusBtn = makeButton(content, "+", UDim2.fromOffset(26, 22), UDim2.new(1, -12, 0.72, 0))
+plusBtn.AnchorPoint = Vector2.new(1, 0.5)
+
+-- Треугольник изменения размера в правом нижнем углу меню
+local resizeHandle = Instance.new("TextButton")
+resizeHandle.Name = "ResizeHandle"
+resizeHandle.AnchorPoint = Vector2.new(1, 1)
+resizeHandle.Size = UDim2.fromOffset(20, 20)
+resizeHandle.Position = UDim2.new(1, -1, 1, -1)
+resizeHandle.BackgroundTransparency = 1
+resizeHandle.Text = ""
+resizeHandle.AutoButtonColor = false
+resizeHandle.Active = true
+resizeHandle.ZIndex = 5
+resizeHandle.Parent = mainFrame
+
+local resizeLines = {}
+local lineSpecs = {
+	{ len = 11, x = 11, y = 11 },
+	{ len = 7, x = 13, y = 13 },
+	{ len = 3, x = 15, y = 15 },
+}
+for i, spec in ipairs(lineSpecs) do
+	local line = Instance.new("Frame")
+	line.AnchorPoint = Vector2.new(0.5, 0.5)
+	line.Size = UDim2.fromOffset(spec.len, 1.5)
+	line.Position = UDim2.fromOffset(spec.x, spec.y)
+	line.Rotation = -45
+	line.BackgroundColor3 = COLOR_MUTED
+	line.BackgroundTransparency = 0.25
+	line.BorderSizePixel = 0
+	line.ZIndex = 6
+	line.Parent = resizeHandle
+
+	local lc = Instance.new("UICorner")
+	lc.CornerRadius = UDim.new(1, 0)
+	lc.Parent = line
+	resizeLines[i] = line
+end
 
 -- Кнопка приседа / спуска (перевёрнутая кнопка прыжка, как в Minecraft)
 local downBtn = Instance.new("TextButton")
@@ -509,8 +556,9 @@ end)
 collapseBtn.Activated:Connect(function()
 	collapsed = not collapsed
 	content.Visible = not collapsed
+	resizeHandle.Visible = not collapsed
 	collapseBtn.Text = collapsed and "+" or "–"
-	local targetSize = collapsed and MINI_SIZE or FULL_SIZE
+	local targetSize = collapsed and MINI_SIZE or currentFullSize
 	TweenService:Create(mainFrame, TweenInfo.new(0.2, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
 		Size = targetSize,
 	}):Play()
@@ -528,13 +576,26 @@ player.CharacterAdded:Connect(function()
 	stopFly()
 end)
 
--- Перетаскивание меню (тач и мышь)
+-- Перетаскивание меню и изменение размера за треугольник (тач и мышь)
 local dragging = false
 local dragInput = nil
 local dragStart = Vector2.zero
 local startPos = UDim2.new()
 
+local resizing = false
+local resizeInput = nil
+local resizeStart = Vector2.zero
+local startSize = UDim2.new()
+
+local function setResizeColor(color, transparency)
+	for _, line in ipairs(resizeLines) do
+		line.BackgroundColor3 = color
+		line.BackgroundTransparency = transparency
+	end
+end
+
 titleBar.InputBegan:Connect(function(input)
+	if resizing then return end
 	if input.UserInputType == Enum.UserInputType.Touch
 		or input.UserInputType == Enum.UserInputType.MouseButton1 then
 		dragging = true
@@ -544,17 +605,45 @@ titleBar.InputBegan:Connect(function(input)
 	end
 end)
 
+resizeHandle.InputBegan:Connect(function(input)
+	if collapsed then return end
+	if input.UserInputType == Enum.UserInputType.Touch
+		or input.UserInputType == Enum.UserInputType.MouseButton1 then
+		resizing = true
+		dragging = false
+		dragInput = nil
+		resizeInput = input
+		resizeStart = Vector2.new(input.Position.X, input.Position.Y)
+		startSize = mainFrame.Size
+		setResizeColor(COLOR_ON, 0.05)
+	end
+end)
+
 UserInputService.InputEnded:Connect(function(input)
 	if input == dragInput then
 		dragging = false
 		dragInput = nil
 	end
+	if input == resizeInput then
+		resizing = false
+		resizeInput = nil
+		setResizeColor(COLOR_MUTED, 0.25)
+	end
 end)
 
 UserInputService.InputChanged:Connect(function(input)
-	if not dragging then return end
-	if input.UserInputType == Enum.UserInputType.Touch
-		or input.UserInputType == Enum.UserInputType.MouseMovement then
+	if input.UserInputType ~= Enum.UserInputType.Touch
+		and input.UserInputType ~= Enum.UserInputType.MouseMovement then
+		return
+	end
+
+	if resizing then
+		local delta = Vector2.new(input.Position.X, input.Position.Y) - resizeStart
+		local newWidth = math.clamp(startSize.X.Offset + delta.X, MIN_WIDTH, MAX_WIDTH)
+		local newHeight = math.clamp(startSize.Y.Offset + delta.Y, MIN_HEIGHT, MAX_HEIGHT)
+		currentFullSize = UDim2.fromOffset(newWidth, newHeight)
+		mainFrame.Size = currentFullSize
+	elseif dragging then
 		local delta = Vector2.new(input.Position.X, input.Position.Y) - dragStart
 		mainFrame.Position = UDim2.new(
 			startPos.X.Scale,
