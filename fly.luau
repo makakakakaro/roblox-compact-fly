@@ -1,0 +1,416 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+-- Настройки
+local DEFAULT_SPEED = 60
+local MIN_SPEED = 10
+local MAX_SPEED = 200
+local SPEED_STEP = 10
+local SMOOTHNESS = 10
+
+-- Состояние
+local flying = false
+local collapsed = false
+local flySpeed = DEFAULT_SPEED
+local currentVelocity = Vector3.zero
+local goingUp = false
+local goingDown = false
+
+local renderConn = nil
+local flyAttachment = nil
+local linearVelocity = nil
+local alignOrientation = nil
+
+-- Цвета
+local COLOR_BG = Color3.fromRGB(20, 22, 30)
+local COLOR_BORDER = Color3.fromRGB(65, 72, 95)
+local COLOR_TEXT = Color3.fromRGB(238, 241, 248)
+local COLOR_MUTED = Color3.fromRGB(150, 160, 185)
+local COLOR_OFF = Color3.fromRGB(52, 57, 74)
+local COLOR_ON = Color3.fromRGB(56, 196, 134)
+local COLOR_BTN = Color3.fromRGB(36, 40, 56)
+local COLOR_BTN_ACTIVE = Color3.fromRGB(56, 196, 134)
+
+-- Удаление старой копии меню
+local existing = playerGui:FindFirstChild("CompactFlyGui")
+if existing then
+	existing:Destroy()
+end
+
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "CompactFlyGui"
+screenGui.ResetOnSpawn = false
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screenGui.Parent = playerGui
+
+local FULL_SIZE = UDim2.fromOffset(196, 126)
+local MINI_SIZE = UDim2.fromOffset(132, 32)
+
+local mainFrame = Instance.new("Frame")
+mainFrame.Name = "Main"
+mainFrame.Size = FULL_SIZE
+mainFrame.Position = UDim2.new(0.5, -98, 0.12, 0)
+mainFrame.BackgroundColor3 = COLOR_BG
+mainFrame.BackgroundTransparency = 0.08
+mainFrame.BorderSizePixel = 0
+mainFrame.ClipsDescendants = true
+mainFrame.Active = true
+mainFrame.Parent = screenGui
+
+local mainCorner = Instance.new("UICorner")
+mainCorner.CornerRadius = UDim.new(0, 12)
+mainCorner.Parent = mainFrame
+
+local mainStroke = Instance.new("UIStroke")
+mainStroke.Color = COLOR_BORDER
+mainStroke.Thickness = 1
+mainStroke.Transparency = 0.3
+mainStroke.Parent = mainFrame
+
+-- Верхняя панель (перетаскивание пальцем)
+local titleBar = Instance.new("Frame")
+titleBar.Size = UDim2.new(1, 0, 0, 32)
+titleBar.BackgroundTransparency = 1
+titleBar.Active = true
+titleBar.Parent = mainFrame
+
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Size = UDim2.new(1, -40, 1, 0)
+titleLabel.Position = UDim2.fromOffset(12, 0)
+titleLabel.BackgroundTransparency = 1
+titleLabel.Font = Enum.Font.GothamSemibold
+titleLabel.Text = "Полёт"
+titleLabel.TextColor3 = COLOR_TEXT
+titleLabel.TextSize = 12
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+titleLabel.Parent = titleBar
+
+local collapseBtn = Instance.new("TextButton")
+collapseBtn.Size = UDim2.fromOffset(26, 22)
+collapseBtn.Position = UDim2.new(1, -32, 0, 5)
+collapseBtn.BackgroundColor3 = COLOR_BTN
+collapseBtn.Font = Enum.Font.GothamBold
+collapseBtn.Text = "–"
+collapseBtn.TextColor3 = COLOR_TEXT
+collapseBtn.TextSize = 13
+collapseBtn.AutoButtonColor = false
+collapseBtn.Parent = titleBar
+
+local collapseCorner = Instance.new("UICorner")
+collapseCorner.CornerRadius = UDim.new(0, 6)
+collapseCorner.Parent = collapseBtn
+
+-- Контейнер содержимого (скрывается при сворачивании)
+local content = Instance.new("Frame")
+content.Size = UDim2.new(1, 0, 1, -32)
+content.Position = UDim2.fromOffset(0, 32)
+content.BackgroundTransparency = 1
+content.Parent = mainFrame
+
+local divider = Instance.new("Frame")
+divider.Size = UDim2.new(1, -24, 0, 1)
+divider.Position = UDim2.fromOffset(12, 0)
+divider.BackgroundColor3 = COLOR_BORDER
+divider.BackgroundTransparency = 0.5
+divider.BorderSizePixel = 0
+divider.Parent = content
+
+-- Переключатель
+local statusLabel = Instance.new("TextLabel")
+statusLabel.Size = UDim2.fromOffset(100, 24)
+statusLabel.Position = UDim2.fromOffset(12, 7)
+statusLabel.BackgroundTransparency = 1
+statusLabel.Font = Enum.Font.GothamMedium
+statusLabel.Text = "Выключен"
+statusLabel.TextColor3 = COLOR_MUTED
+statusLabel.TextSize = 12
+statusLabel.TextXAlignment = Enum.TextXAlignment.Left
+statusLabel.Parent = content
+
+local switchBtn = Instance.new("TextButton")
+switchBtn.Size = UDim2.fromOffset(44, 24)
+switchBtn.Position = UDim2.new(1, -56, 0, 7)
+switchBtn.BackgroundColor3 = COLOR_OFF
+switchBtn.Text = ""
+switchBtn.AutoButtonColor = false
+switchBtn.Parent = content
+
+local switchCorner = Instance.new("UICorner")
+switchCorner.CornerRadius = UDim.new(1, 0)
+switchCorner.Parent = switchBtn
+
+local switchKnob = Instance.new("Frame")
+switchKnob.Size = UDim2.fromOffset(18, 18)
+switchKnob.Position = UDim2.fromOffset(3, 3)
+switchKnob.BackgroundColor3 = Color3.new(1, 1, 1)
+switchKnob.BorderSizePixel = 0
+switchKnob.Parent = switchBtn
+
+local knobCorner = Instance.new("UICorner")
+knobCorner.CornerRadius = UDim.new(1, 0)
+knobCorner.Parent = switchKnob
+
+-- Скорость
+local speedLabel = Instance.new("TextLabel")
+speedLabel.Size = UDim2.fromOffset(100, 22)
+speedLabel.Position = UDim2.fromOffset(12, 36)
+speedLabel.BackgroundTransparency = 1
+speedLabel.Font = Enum.Font.Gotham
+speedLabel.Text = "Скорость: " .. tostring(flySpeed)
+speedLabel.TextColor3 = COLOR_MUTED
+speedLabel.TextSize = 11
+speedLabel.TextXAlignment = Enum.TextXAlignment.Left
+speedLabel.Parent = content
+
+local function makeButton(parent, text, size, pos)
+	local btn = Instance.new("TextButton")
+	btn.Size = size
+	btn.Position = pos
+	btn.BackgroundColor3 = COLOR_BTN
+	btn.Font = Enum.Font.GothamBold
+	btn.Text = text
+	btn.TextColor3 = COLOR_TEXT
+	btn.TextSize = 12
+	btn.AutoButtonColor = false
+	btn.Parent = parent
+
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, 7)
+	c.Parent = btn
+	return btn
+end
+
+local minusBtn = makeButton(content, "-", UDim2.fromOffset(26, 22), UDim2.new(1, -68, 0, 36))
+local plusBtn = makeButton(content, "+", UDim2.fromOffset(26, 22), UDim2.new(1, -38, 0, 36))
+
+-- Кнопки вверх / вниз для телефона
+local downBtn = makeButton(content, "▼ Вниз", UDim2.fromOffset(82, 24), UDim2.fromOffset(12, 64))
+local upBtn = makeButton(content, "▲ Вверх", UDim2.fromOffset(82, 24), UDim2.new(1, -94, 0, 64))
+
+local function updateUI()
+	local ti = TweenInfo.new(0.18, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+	if flying then
+		statusLabel.Text = "Активен"
+		statusLabel.TextColor3 = COLOR_TEXT
+		TweenService:Create(switchBtn, ti, { BackgroundColor3 = COLOR_ON }):Play()
+		TweenService:Create(switchKnob, ti, { Position = UDim2.fromOffset(23, 3) }):Play()
+		TweenService:Create(mainStroke, ti, { Color = COLOR_ON, Transparency = 0.35 }):Play()
+	else
+		statusLabel.Text = "Выключен"
+		statusLabel.TextColor3 = COLOR_MUTED
+		TweenService:Create(switchBtn, ti, { BackgroundColor3 = COLOR_OFF }):Play()
+		TweenService:Create(switchKnob, ti, { Position = UDim2.fromOffset(3, 3) }):Play()
+		TweenService:Create(mainStroke, ti, { Color = COLOR_BORDER, Transparency = 0.3 }):Play()
+	end
+end
+
+local function stopFly()
+	flying = false
+	goingUp = false
+	goingDown = false
+	currentVelocity = Vector3.zero
+
+	if renderConn then
+		renderConn:Disconnect()
+		renderConn = nil
+	end
+	if linearVelocity then
+		linearVelocity:Destroy()
+		linearVelocity = nil
+	end
+	if alignOrientation then
+		alignOrientation:Destroy()
+		alignOrientation = nil
+	end
+	if flyAttachment then
+		flyAttachment:Destroy()
+		flyAttachment = nil
+	end
+
+	local character = player.Character
+	if character then
+		local humanoid = character:FindFirstChildOfClass("Humanoid")
+		if humanoid then
+			humanoid.PlatformStand = false
+		end
+	end
+
+	downBtn.BackgroundColor3 = COLOR_BTN
+	upBtn.BackgroundColor3 = COLOR_BTN
+	updateUI()
+end
+
+local function startFly()
+	local character = player.Character
+	if not character then return end
+
+	local hrp = character:FindFirstChild("HumanoidRootPart")
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if not hrp or not humanoid or humanoid.Health <= 0 then return end
+
+	stopFly()
+	flying = true
+
+	local att = Instance.new("Attachment")
+	att.Name = "FlyAttachment"
+	att.Parent = hrp
+	flyAttachment = att
+
+	local lv = Instance.new("LinearVelocity")
+	lv.Name = "FlyVelocity"
+	lv.Attachment0 = att
+	lv.MaxForce = math.huge
+	lv.VectorVelocity = Vector3.zero
+	lv.RelativeTo = Enum.ActuatorRelativeTo.World
+	lv.Parent = hrp
+	linearVelocity = lv
+
+	local ao = Instance.new("AlignOrientation")
+	ao.Name = "FlyOrientation"
+	ao.Attachment0 = att
+	ao.Mode = Enum.OrientationAlignmentMode.OneAttachment
+	ao.MaxTorque = math.huge
+	ao.Responsiveness = 20
+	ao.CFrame = workspace.CurrentCamera.CFrame
+	ao.Parent = hrp
+	alignOrientation = ao
+
+	humanoid.PlatformStand = true
+
+	renderConn = RunService.RenderStepped:Connect(function(dt)
+		local cam = workspace.CurrentCamera
+		if not cam or not hrp.Parent or humanoid.Health <= 0 then
+			stopFly()
+			return
+		end
+
+		-- Джойстик на телефоне и WASD на ПК оба управляют humanoid.MoveDirection
+		local moveDir = humanoid.MoveDirection
+		local vertical = 0
+		if goingUp then
+			vertical += 1
+		end
+		if goingDown then
+			vertical -= 1
+		end
+
+		local combined = Vector3.new(moveDir.X, vertical, moveDir.Z)
+		local targetVelocity = combined.Magnitude > 0 and combined.Unit * flySpeed or Vector3.zero
+
+		local alpha = 1 - math.exp(-SMOOTHNESS * dt)
+		currentVelocity = currentVelocity:Lerp(targetVelocity, alpha)
+
+		lv.VectorVelocity = currentVelocity
+		ao.CFrame = cam.CFrame
+	end)
+
+	updateUI()
+end
+
+local function toggleFly()
+	if flying then
+		stopFly()
+	else
+		startFly()
+	end
+end
+
+-- Кнопки
+switchBtn.Activated:Connect(toggleFly)
+
+minusBtn.Activated:Connect(function()
+	flySpeed = math.max(MIN_SPEED, flySpeed - SPEED_STEP)
+	speedLabel.Text = "Скорость: " .. tostring(flySpeed)
+end)
+
+plusBtn.Activated:Connect(function()
+	flySpeed = math.min(MAX_SPEED, flySpeed + SPEED_STEP)
+	speedLabel.Text = "Скорость: " .. tostring(flySpeed)
+end)
+
+-- Сворачивание меню
+collapseBtn.Activated:Connect(function()
+	collapsed = not collapsed
+	content.Visible = not collapsed
+	collapseBtn.Text = collapsed and "+" or "–"
+	local targetSize = collapsed and MINI_SIZE or FULL_SIZE
+	TweenService:Create(mainFrame, TweenInfo.new(0.2, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+		Size = targetSize,
+	}):Play()
+end)
+
+-- Удержание кнопок вверх/вниз (работает с тачем)
+local function bindHoldButton(btn, onChange)
+	local activeInput = nil
+	btn.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.Touch
+			or input.UserInputType == Enum.UserInputType.MouseButton1 then
+			activeInput = input
+			btn.BackgroundColor3 = COLOR_BTN_ACTIVE
+			onChange(true)
+		end
+	end)
+
+	UserInputService.InputEnded:Connect(function(input)
+		if input == activeInput then
+			activeInput = nil
+			btn.BackgroundColor3 = COLOR_BTN
+			onChange(false)
+		end
+	end)
+end
+
+bindHoldButton(upBtn, function(state)
+	goingUp = state
+end)
+
+bindHoldButton(downBtn, function(state)
+	goingDown = state
+end)
+
+-- Сброс при возрождении
+player.CharacterAdded:Connect(function()
+	stopFly()
+end)
+
+-- Перетаскивание меню (тач и мышь)
+local dragging = false
+local dragInput = nil
+local dragStart = Vector2.zero
+local startPos = UDim2.new()
+
+titleBar.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.Touch
+		or input.UserInputType == Enum.UserInputType.MouseButton1 then
+		dragging = true
+		dragInput = input
+		dragStart = Vector2.new(input.Position.X, input.Position.Y)
+		startPos = mainFrame.Position
+	end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+	if input == dragInput then
+		dragging = false
+		dragInput = nil
+	end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+	if not dragging then return end
+	if input.UserInputType == Enum.UserInputType.Touch
+		or input.UserInputType == Enum.UserInputType.MouseMovement then
+		local delta = Vector2.new(input.Position.X, input.Position.Y) - dragStart
+		mainFrame.Position = UDim2.new(
+			startPos.X.Scale,
+			startPos.X.Offset + delta.X,
+			startPos.Y.Scale,
+			startPos.Y.Offset + delta.Y
+		)
+	end
+end)
