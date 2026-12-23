@@ -212,6 +212,68 @@ minusBtn.AnchorPoint = Vector2.new(1, 0.5)
 local plusBtn = makeButton(content, "+", UDim2.fromOffset(26, 22), UDim2.new(1, -12, 0.72, 0))
 plusBtn.AnchorPoint = Vector2.new(1, 0.5)
 
+-- Масштабирование элементов меню при изменении размера
+local uiScale = 1
+local switchWidth = 44
+local switchHeight = 24
+local knobSize = 18
+local knobPad = 3
+
+local function applyMenuScale(width, height, isCollapsed)
+	local s = isCollapsed and 1 or math.clamp(math.min(width / 190, height / 92), 0.85, 1.85)
+	uiScale = s
+
+	local titleH = math.round(32 * s)
+	local padX = math.round(12 * s)
+	titleBar.Size = UDim2.new(1, 0, 0, titleH)
+	titleLabel.Position = UDim2.fromOffset(padX, 0)
+	titleLabel.TextSize = math.round(12 * s)
+
+	local colW = math.round(26 * s)
+	local colH = math.round(22 * s)
+	collapseBtn.Size = UDim2.fromOffset(colW, colH)
+	collapseBtn.Position = UDim2.new(1, -colW - math.round(6 * s), 0.5, -math.floor(colH * 0.5))
+	collapseBtn.TextSize = math.round(13 * s)
+
+	titleLabel.Size = UDim2.new(1, -(colW + padX + math.round(10 * s)), 1, 0)
+	content.Size = UDim2.new(1, 0, 1, -titleH)
+	content.Position = UDim2.fromOffset(0, titleH)
+	divider.Size = UDim2.new(1, -padX * 2, 0, 1)
+	divider.Position = UDim2.fromOffset(padX, 0)
+
+	switchWidth = math.round(44 * s)
+	switchHeight = math.round(24 * s)
+	knobPad = math.max(2, math.round(3 * s))
+	knobSize = switchHeight - knobPad * 2
+
+	switchBtn.Size = UDim2.fromOffset(switchWidth, switchHeight)
+	switchBtn.Position = UDim2.new(1, -padX, 0.28, 0)
+	switchKnob.Size = UDim2.fromOffset(knobSize, knobSize)
+	switchKnob.Position = flying
+		and UDim2.fromOffset(switchWidth - knobSize - knobPad, knobPad)
+		or UDim2.fromOffset(knobPad, knobPad)
+
+	statusLabel.Position = UDim2.new(0, padX, 0.28, 0)
+	statusLabel.Size = UDim2.new(1, -(switchWidth + padX * 2 + 8), 0, math.round(24 * s))
+	statusLabel.TextSize = math.round(12 * s)
+
+	local btnW = math.round(26 * s)
+	local btnH = math.round(22 * s)
+	local btnGap = math.round(4 * s)
+
+	plusBtn.Size = UDim2.fromOffset(btnW, btnH)
+	plusBtn.Position = UDim2.new(1, -padX, 0.72, 0)
+	plusBtn.TextSize = math.round(12 * s)
+
+	minusBtn.Size = UDim2.fromOffset(btnW, btnH)
+	minusBtn.Position = UDim2.new(1, -(padX + btnW + btnGap), 0.72, 0)
+	minusBtn.TextSize = math.round(12 * s)
+
+	speedLabel.Position = UDim2.new(0, padX, 0.72, 0)
+	speedLabel.Size = UDim2.new(1, -(btnW * 2 + btnGap + padX * 2 + 8), 0, math.round(22 * s))
+	speedLabel.TextSize = math.round(11 * s)
+end
+
 -- Треугольник изменения размера в правом нижнем углу меню
 local resizeHandle = Instance.new("TextButton")
 resizeHandle.Name = "ResizeHandle"
@@ -249,18 +311,18 @@ for i, spec in ipairs(lineSpecs) do
 	resizeLines[i] = line
 end
 
--- Кнопка приседа / спуска (по размеру и поведению точь-в-точь как кнопка прыжка)
-local downBtn = Instance.new("TextButton")
+-- Кнопка приседа / спуска (копия нативной кнопки прыжка Roblox, перевёрнутая на 180°)
+local downBtn = Instance.new("ImageButton")
 downBtn.Name = "CrouchDownButton"
 downBtn.Size = UDim2.fromOffset(70, 70)
 downBtn.Position = UDim2.new(1, -90, 1, -80)
 downBtn.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-downBtn.BackgroundTransparency = 0.55
-downBtn.Font = Enum.Font.GothamBold
-downBtn.Text = "▼"
-downBtn.TextColor3 = Color3.new(1, 1, 1)
-downBtn.TextTransparency = 0.15
-downBtn.TextSize = 28
+downBtn.BackgroundTransparency = 1
+downBtn.Image = "rbxasset://textures/ui/Input/TouchControlsSheetV2.png"
+downBtn.ImageRectOffset = Vector2.new(1, 146)
+downBtn.ImageRectSize = Vector2.new(144, 144)
+downBtn.ImageTransparency = 0
+downBtn.Rotation = 180
 downBtn.AutoButtonColor = false
 downBtn.Active = true
 downBtn.Selectable = false
@@ -274,20 +336,90 @@ downCorner.Parent = downBtn
 local downStroke = Instance.new("UIStroke")
 downStroke.Color = Color3.new(1, 1, 1)
 downStroke.Thickness = 2
-downStroke.Transparency = 0.65
+downStroke.Transparency = 1
 downStroke.Parent = downBtn
 
-local function setDownVisual(pressed)
-	if pressed then
-		downBtn.BackgroundColor3 = COLOR_ON
-		downBtn.BackgroundTransparency = 0.25
-		downStroke.Color = COLOR_ON
-		downStroke.Transparency = 0.2
+local downFallbackIcon = Instance.new("TextLabel")
+downFallbackIcon.Size = UDim2.fromScale(1, 1)
+downFallbackIcon.BackgroundTransparency = 1
+downFallbackIcon.Font = Enum.Font.GothamBold
+downFallbackIcon.Text = "▲" -- при Rotation = 180 отображается как ▼
+downFallbackIcon.TextColor3 = Color3.new(1, 1, 1)
+downFallbackIcon.TextTransparency = 0.15
+downFallbackIcon.TextSize = 28
+downFallbackIcon.Visible = false
+downFallbackIcon.Parent = downBtn
+
+local useNativeJumpSprite = true
+local normalRectOffset = Vector2.new(1, 146)
+local pressedRectOffset = Vector2.new(146, 146)
+local normalImageColor = Color3.new(1, 1, 1)
+local normalImageTransparency = 0
+
+local function syncDownAppearance(jumpBtn)
+	if jumpBtn and jumpBtn:IsA("ImageButton") and jumpBtn.Image ~= "" then
+		useNativeJumpSprite = true
+		downBtn.BackgroundTransparency = 1
+		downStroke.Transparency = 1
+		downFallbackIcon.Visible = false
+
+		downBtn.Image = jumpBtn.Image
+		downBtn.ScaleType = jumpBtn.ScaleType
+		downBtn.SliceCenter = jumpBtn.SliceCenter
+		downBtn.SliceScale = jumpBtn.SliceScale
+		downBtn.ImageRectSize = jumpBtn.ImageRectSize
+
+		normalImageColor = jumpBtn.ImageColor3
+		normalImageTransparency = jumpBtn.ImageTransparency
+		normalRectOffset = jumpBtn.ImageRectOffset
+
+		-- Стандартный спрайтлист Roblox TouchControlsSheetV2
+		if jumpBtn.ImageRectOffset == Vector2.new(1, 146)
+			and jumpBtn.ImageRectSize == Vector2.new(144, 144) then
+			pressedRectOffset = Vector2.new(146, 146)
+		elseif jumpBtn.ImageRectOffset == Vector2.new(146, 146)
+			and jumpBtn.ImageRectSize == Vector2.new(144, 144) then
+			normalRectOffset = Vector2.new(1, 146)
+			pressedRectOffset = Vector2.new(146, 146)
+		else
+			pressedRectOffset = normalRectOffset
+		end
+
+		downBtn.ImageColor3 = normalImageColor
+		downBtn.ImageTransparency = normalImageTransparency
+		downBtn.ImageRectOffset = normalRectOffset
 	else
+		useNativeJumpSprite = false
+		downBtn.Image = ""
 		downBtn.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
 		downBtn.BackgroundTransparency = 0.55
 		downStroke.Color = Color3.new(1, 1, 1)
 		downStroke.Transparency = 0.65
+		downFallbackIcon.Visible = true
+	end
+end
+
+local function setDownVisual(pressed)
+	if useNativeJumpSprite then
+		if pressed then
+			downBtn.ImageRectOffset = pressedRectOffset
+			if pressedRectOffset == normalRectOffset then
+				downBtn.ImageTransparency = math.clamp(normalImageTransparency + 0.25, 0, 0.8)
+			end
+		else
+			downBtn.ImageRectOffset = normalRectOffset
+			downBtn.ImageTransparency = normalImageTransparency
+		end
+	else
+		if pressed then
+			downBtn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+			downBtn.BackgroundTransparency = 0.65
+			downStroke.Transparency = 0.25
+		else
+			downBtn.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+			downBtn.BackgroundTransparency = 0.55
+			downStroke.Transparency = 0.65
+		end
 	end
 end
 
@@ -374,13 +506,15 @@ local function positionDownButton()
 	local jumpBtn, touchGui = getJumpButton()
 	if not jumpBtn then
 		local fallbackSize = 70
+		syncDownAppearance(nil)
 		downBtn.Size = UDim2.fromOffset(fallbackSize, fallbackSize)
-		downBtn.TextSize = 28
+		downFallbackIcon.TextSize = 28
 		downBtn.Position = UDim2.new(1, -90, 1, -80)
 		return
 	end
 
 	controlsGui.IgnoreGuiInset = touchGui.IgnoreGuiInset
+	syncDownAppearance(jumpBtn)
 
 	if movedJumpBtn ~= jumpBtn or not originalJumpAbsPos then
 		movedJumpBtn = jumpBtn
@@ -394,7 +528,7 @@ local function positionDownButton()
 
 	-- Всегда делаем точно такого же размера, как кнопка прыжка
 	downBtn.Size = UDim2.fromOffset(w, h)
-	downBtn.TextSize = math.clamp(math.floor(math.min(w, h) * 0.4), 16, 48)
+	downFallbackIcon.TextSize = math.clamp(math.floor(math.min(w, h) * 0.4), 16, 48)
 	downStroke.Thickness = math.clamp(math.floor(math.min(w, h) * 0.03), 1.5, 3)
 
 	-- Ставим прямо на исходное место кнопки прыжка (аккурат под сдвинутым вверх прыжком)
@@ -515,7 +649,9 @@ local function updateUI()
 		statusLabel.Text = "Активен"
 		statusLabel.TextColor3 = COLOR_TEXT
 		TweenService:Create(switchBtn, ti, { BackgroundColor3 = COLOR_ON }):Play()
-		TweenService:Create(switchKnob, ti, { Position = UDim2.fromOffset(23, 3) }):Play()
+		TweenService:Create(switchKnob, ti, {
+			Position = UDim2.fromOffset(switchWidth - knobSize - knobPad, knobPad),
+		}):Play()
 		TweenService:Create(mainStroke, ti, { Color = COLOR_ON, Transparency = 0.35 }):Play()
 		positionDownButton()
 		shiftJumpButton(true)
@@ -524,11 +660,58 @@ local function updateUI()
 		statusLabel.Text = "Выключен"
 		statusLabel.TextColor3 = COLOR_MUTED
 		TweenService:Create(switchBtn, ti, { BackgroundColor3 = COLOR_OFF }):Play()
-		TweenService:Create(switchKnob, ti, { Position = UDim2.fromOffset(3, 3) }):Play()
+		TweenService:Create(switchKnob, ti, {
+			Position = UDim2.fromOffset(knobPad, knobPad),
+		}):Play()
 		TweenService:Create(mainStroke, ti, { Color = COLOR_BORDER, Transparency = 0.3 }):Play()
 		downBtn.Visible = false
 		shiftJumpButton(false)
 	end
+end
+
+local function clearFlyPhysics()
+	if linearVelocity then
+		linearVelocity:Destroy()
+		linearVelocity = nil
+	end
+	if alignOrientation then
+		alignOrientation:Destroy()
+		alignOrientation = nil
+	end
+	if flyAttachment then
+		flyAttachment:Destroy()
+		flyAttachment = nil
+	end
+end
+
+local function attachFlyPhysics(targetPart, isSeated, humanoid)
+	clearFlyPhysics()
+
+	local att = Instance.new("Attachment")
+	att.Name = "FlyAttachment"
+	att.Parent = targetPart
+	flyAttachment = att
+
+	local lv = Instance.new("LinearVelocity")
+	lv.Name = "FlyVelocity"
+	lv.Attachment0 = att
+	lv.MaxForce = math.huge
+	lv.VectorVelocity = currentVelocity
+	lv.RelativeTo = Enum.ActuatorRelativeTo.World
+	lv.Parent = targetPart
+	linearVelocity = lv
+
+	local ao = Instance.new("AlignOrientation")
+	ao.Name = "FlyOrientation"
+	ao.Attachment0 = att
+	ao.Mode = Enum.OrientationAlignmentMode.OneAttachment
+	ao.MaxTorque = math.huge
+	ao.Responsiveness = isSeated and 12 or 20
+	ao.CFrame = targetPart.CFrame
+	ao.Parent = targetPart
+	alignOrientation = ao
+
+	humanoid.PlatformStand = not isSeated
 end
 
 local function stopFly()
@@ -545,18 +728,7 @@ local function stopFly()
 		renderConn:Disconnect()
 		renderConn = nil
 	end
-	if linearVelocity then
-		linearVelocity:Destroy()
-		linearVelocity = nil
-	end
-	if alignOrientation then
-		alignOrientation:Destroy()
-		alignOrientation = nil
-	end
-	if flyAttachment then
-		flyAttachment:Destroy()
-		flyAttachment = nil
-	end
+	clearFlyPhysics()
 
 	local character = player.Character
 	if character then
@@ -566,10 +738,7 @@ local function stopFly()
 		end
 	end
 
-	downBtn.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-	downBtn.BackgroundTransparency = 0.55
-	downStroke.Color = Color3.new(1, 1, 1)
-	downStroke.Transparency = 0.65
+	setDownVisual(false)
 	updateUI()
 end
 
@@ -586,31 +755,9 @@ local function startFly()
 	bindJumpButton()
 	positionDownButton()
 
-	local att = Instance.new("Attachment")
-	att.Name = "FlyAttachment"
-	att.Parent = hrp
-	flyAttachment = att
-
-	local lv = Instance.new("LinearVelocity")
-	lv.Name = "FlyVelocity"
-	lv.Attachment0 = att
-	lv.MaxForce = math.huge
-	lv.VectorVelocity = Vector3.zero
-	lv.RelativeTo = Enum.ActuatorRelativeTo.World
-	lv.Parent = hrp
-	linearVelocity = lv
-
-	local ao = Instance.new("AlignOrientation")
-	ao.Name = "FlyOrientation"
-	ao.Attachment0 = att
-	ao.Mode = Enum.OrientationAlignmentMode.OneAttachment
-	ao.MaxTorque = math.huge
-	ao.Responsiveness = 20
-	ao.CFrame = workspace.CurrentCamera.CFrame
-	ao.Parent = hrp
-	alignOrientation = ao
-
-	humanoid.PlatformStand = true
+	local currentSeat = humanoid.SeatPart
+	local currentTarget = (currentSeat and (currentSeat.AssemblyRootPart or currentSeat)) or hrp
+	attachFlyPhysics(currentTarget, currentSeat ~= nil, humanoid)
 
 	renderConn = RunService.RenderStepped:Connect(function(dt)
 		local cam = workspace.CurrentCamera
@@ -625,10 +772,42 @@ local function startFly()
 			positionDownButton()
 		end
 
-		-- Джойстик на телефоне и WASD на ПК управляют MoveDirection
-		local moveDir = humanoid.MoveDirection
-		local vertical = 0
+		-- Адаптация к машинам: переносим физику при посадке/выходе во время полёта
+		local seat = humanoid.SeatPart
+		local desiredTarget = (seat and (seat.AssemblyRootPart or seat)) or hrp
+		if seat ~= currentSeat or desiredTarget ~= currentTarget or not linearVelocity or not linearVelocity.Parent then
+			currentSeat = seat
+			currentTarget = desiredTarget
+			attachFlyPhysics(currentTarget, currentSeat ~= nil, humanoid)
+		end
 
+		-- В машине не даём кнопке прыжка случайно высадить персонажа при взлёте
+		if currentSeat and humanoid.Jump then
+			humanoid.Jump = false
+		end
+
+		-- Горизонтальное движение (пешком через MoveDirection, в машине также через ThrottleFloat / SteerFloat)
+		local moveDir = humanoid.MoveDirection
+		local flatLook = Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z)
+		if flatLook.Magnitude > 0.001 then
+			flatLook = flatLook.Unit
+		else
+			flatLook = Vector3.new(0, 0, -1)
+		end
+		local flatRight = Vector3.new(cam.CFrame.RightVector.X, 0, cam.CFrame.RightVector.Z)
+		if flatRight.Magnitude > 0.001 then
+			flatRight = flatRight.Unit
+		else
+			flatRight = Vector3.new(1, 0, 0)
+		end
+
+		if currentSeat and moveDir.Magnitude < 0.05 and currentSeat:IsA("VehicleSeat") then
+			local throttle = currentSeat.ThrottleFloat
+			local steer = currentSeat.SteerFloat
+			moveDir = flatLook * throttle + flatRight * steer
+		end
+
+		local vertical = 0
 		local upPressed = goingUp
 		local downPressed = goingDown
 		if not UserInputService:GetFocusedTextBox() then
@@ -654,8 +833,15 @@ local function startFly()
 		local alpha = 1 - math.exp(-SMOOTHNESS * dt)
 		currentVelocity = currentVelocity:Lerp(targetVelocity, alpha)
 
-		lv.VectorVelocity = currentVelocity
-		ao.CFrame = cam.CFrame
+		if linearVelocity and alignOrientation then
+			linearVelocity.VectorVelocity = currentVelocity
+			if currentSeat then
+				-- Машину держим ровно по горизонту в направлении камеры
+				alignOrientation.CFrame = CFrame.lookAt(Vector3.zero, flatLook)
+			else
+				alignOrientation.CFrame = cam.CFrame
+			end
+		end
 	end)
 
 	updateUI()
@@ -689,6 +875,7 @@ collapseBtn.Activated:Connect(function()
 	resizeHandle.Visible = not collapsed
 	collapseBtn.Text = collapsed and "+" or "–"
 	local targetSize = collapsed and MINI_SIZE or currentFullSize
+	applyMenuScale(targetSize.X.Offset, targetSize.Y.Offset, collapsed)
 	TweenService:Create(mainFrame, TweenInfo.new(0.2, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
 		Size = targetSize,
 	}):Play()
@@ -773,6 +960,7 @@ UserInputService.InputChanged:Connect(function(input)
 		local newHeight = math.clamp(startSize.Y.Offset + delta.Y, MIN_HEIGHT, MAX_HEIGHT)
 		currentFullSize = UDim2.fromOffset(newWidth, newHeight)
 		mainFrame.Size = currentFullSize
+		applyMenuScale(newWidth, newHeight, false)
 	elseif dragging then
 		local delta = Vector2.new(input.Position.X, input.Position.Y) - dragStart
 		mainFrame.Position = UDim2.new(
