@@ -249,19 +249,21 @@ for i, spec in ipairs(lineSpecs) do
 	resizeLines[i] = line
 end
 
--- Кнопка приседа / спуска (перевёрнутая кнопка прыжка, как в Minecraft)
+-- Кнопка приседа / спуска (по размеру и поведению точь-в-точь как кнопка прыжка)
 local downBtn = Instance.new("TextButton")
 downBtn.Name = "CrouchDownButton"
-downBtn.Size = UDim2.fromOffset(58, 58)
-downBtn.Position = UDim2.new(1, -82, 1, -70)
+downBtn.Size = UDim2.fromOffset(70, 70)
+downBtn.Position = UDim2.new(1, -90, 1, -80)
 downBtn.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
 downBtn.BackgroundTransparency = 0.55
 downBtn.Font = Enum.Font.GothamBold
 downBtn.Text = "▼"
 downBtn.TextColor3 = Color3.new(1, 1, 1)
 downBtn.TextTransparency = 0.15
-downBtn.TextSize = 24
+downBtn.TextSize = 28
 downBtn.AutoButtonColor = false
+downBtn.Active = true
+downBtn.Selectable = false
 downBtn.Visible = false
 downBtn.Parent = controlsGui
 
@@ -275,6 +277,20 @@ downStroke.Thickness = 2
 downStroke.Transparency = 0.65
 downStroke.Parent = downBtn
 
+local function setDownVisual(pressed)
+	if pressed then
+		downBtn.BackgroundColor3 = COLOR_ON
+		downBtn.BackgroundTransparency = 0.25
+		downStroke.Color = COLOR_ON
+		downStroke.Transparency = 0.2
+	else
+		downBtn.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+		downBtn.BackgroundTransparency = 0.55
+		downStroke.Color = Color3.new(1, 1, 1)
+		downStroke.Transparency = 0.65
+	end
+end
+
 -- Поиск нативной кнопки прыжка Roblox
 local function getJumpButton()
 	local touchGui = playerGui:FindFirstChild("TouchGui")
@@ -284,12 +300,14 @@ local function getJumpButton()
 	return controlFrame:FindFirstChild("JumpButton"), touchGui
 end
 
--- Позиционирование кнопки спуска прямо под кнопкой прыжка
+-- Адаптация размера и позиции кнопки спуска строго под кнопку прыжка
 local function positionDownButton()
 	local jumpBtn, touchGui = getJumpButton()
 	if not jumpBtn then
-		downBtn.Size = UDim2.fromOffset(58, 58)
-		downBtn.Position = UDim2.new(1, -82, 1, -70)
+		local fallbackSize = 70
+		downBtn.Size = UDim2.fromOffset(fallbackSize, fallbackSize)
+		downBtn.TextSize = 28
+		downBtn.Position = UDim2.new(1, -90, 1, -80)
 		return
 	end
 
@@ -298,40 +316,69 @@ local function positionDownButton()
 	local absPos = jumpBtn.AbsolutePosition
 	local absSize = jumpBtn.AbsoluteSize
 	local viewSize = controlsGui.AbsoluteSize
-	local gap = 8
+	local w = math.max(40, absSize.X)
+	local h = math.max(40, absSize.Y)
+	local gap = math.clamp(math.floor(h * 0.12), 6, 14)
 
-	-- Под кнопкой прыжка, если хватает места до нижнего края экрана;
-	-- иначе чуть уменьшаем и прижимаем вплотную снизу (чтобы не ушла за экран)
-	local spaceBelow = viewSize.Y - (absPos.Y + absSize.Y) - 6
-	if spaceBelow >= 44 then
-		local size = math.min(absSize.X, spaceBelow - gap)
-		size = math.max(38, size)
-		downBtn.Size = UDim2.fromOffset(size, size)
-		downBtn.Position = UDim2.fromOffset(
-			absPos.X + (absSize.X - size) * 0.5,
-			absPos.Y + absSize.Y + gap
-		)
+	-- Всегда делаем точно такого же размера, как кнопка прыжка
+	downBtn.Size = UDim2.fromOffset(w, h)
+	downBtn.TextSize = math.clamp(math.floor(math.min(w, h) * 0.4), 16, 48)
+	downStroke.Thickness = math.clamp(math.floor(math.min(w, h) * 0.03), 1.5, 3)
+
+	-- Ставим прямо под кнопкой прыжка, если помещается полностью;
+	-- иначе ставим слева от неё в том же размере, чтобы кнопка не уменьшалась и не уходила за экран
+	if absPos.Y + h + gap + h <= viewSize.Y - 4 then
+		downBtn.Position = UDim2.fromOffset(absPos.X, absPos.Y + h + gap)
 	else
-		-- Если снизу совсем мало места, ставим слева от прыжка внизу
-		local size = math.max(44, math.floor(absSize.X * 0.85))
-		downBtn.Size = UDim2.fromOffset(size, size)
-		downBtn.Position = UDim2.fromOffset(
-			absPos.X - size - gap,
-			absPos.Y + (absSize.Y - size) * 0.5
-		)
+		local targetX = math.max(6, absPos.X - w - gap)
+		local targetY = math.clamp(absPos.Y, 6, math.max(6, viewSize.Y - h - 6))
+		downBtn.Position = UDim2.fromOffset(targetX, targetY)
 	end
 end
 
--- Привязка удержания к кнопке прыжка (вверх)
+-- Привязка удержания к кнопке прыжка (вверх) и кнопке приседа (вниз)
 local activeJumpInput = nil
+local jumpStateConn = nil
+local jumpSizeConn = nil
+local jumpPosConn = nil
+
+local activeDownInput = nil
+local downStateConn = nil
+
+local function releaseJump()
+	if jumpStateConn then
+		jumpStateConn:Disconnect()
+		jumpStateConn = nil
+	end
+	activeJumpInput = nil
+	goingUp = false
+end
+
+local function releaseDown()
+	if downStateConn then
+		downStateConn:Disconnect()
+		downStateConn = nil
+	end
+	activeDownInput = nil
+	goingDown = false
+	setDownVisual(false)
+end
+
 local function unbindJumpButton()
 	if jumpBeganConn then
 		jumpBeganConn:Disconnect()
 		jumpBeganConn = nil
 	end
+	if jumpSizeConn then
+		jumpSizeConn:Disconnect()
+		jumpSizeConn = nil
+	end
+	if jumpPosConn then
+		jumpPosConn:Disconnect()
+		jumpPosConn = nil
+	end
 	boundJumpBtn = nil
-	activeJumpInput = nil
-	goingUp = false
+	releaseJump()
 end
 
 local function bindJumpButton()
@@ -341,43 +388,68 @@ local function bindJumpButton()
 	unbindJumpButton()
 	boundJumpBtn = jumpBtn
 
+	-- Адаптация, если кнопка прыжка изменит размер или положение (например, поворот экрана)
+	jumpSizeConn = jumpBtn:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+		if flying then
+			positionDownButton()
+		end
+	end)
+	jumpPosConn = jumpBtn:GetPropertyChangedSignal("AbsolutePosition"):Connect(function()
+		if flying then
+			positionDownButton()
+		end
+	end)
+
 	jumpBeganConn = jumpBtn.InputBegan:Connect(function(input)
 		if not flying then return end
 		if input.UserInputType == Enum.UserInputType.Touch
 			or input.UserInputType == Enum.UserInputType.MouseButton1 then
+			releaseJump()
 			activeJumpInput = input
 			goingUp = true
+			jumpStateConn = input.Changed:Connect(function()
+				if input.UserInputState == Enum.UserInputState.End
+					or input.UserInputState == Enum.UserInputState.Cancel then
+					releaseJump()
+				end
+			end)
 		end
 	end)
 end
 
--- Привязка удержания к кнопке приседа / спуска (вниз)
-local activeDownInput = nil
+-- Удержание кнопки приседа / спуска (точно как TouchJump в Roblox)
 downBtn.InputBegan:Connect(function(input)
 	if not flying then return end
 	if input.UserInputType == Enum.UserInputType.Touch
 		or input.UserInputType == Enum.UserInputType.MouseButton1 then
+		releaseDown()
 		activeDownInput = input
 		goingDown = true
-		downBtn.BackgroundColor3 = COLOR_ON
-		downBtn.BackgroundTransparency = 0.25
-		downStroke.Color = COLOR_ON
-		downStroke.Transparency = 0.2
+		setDownVisual(true)
+		downStateConn = input.Changed:Connect(function()
+			if input.UserInputState == Enum.UserInputState.End
+				or input.UserInputState == Enum.UserInputState.Cancel then
+				releaseDown()
+			end
+		end)
 	end
 end)
 
 UserInputService.InputEnded:Connect(function(input)
 	if input == activeJumpInput then
-		activeJumpInput = nil
-		goingUp = false
+		releaseJump()
 	end
 	if input == activeDownInput then
-		activeDownInput = nil
-		goingDown = false
-		downBtn.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-		downBtn.BackgroundTransparency = 0.55
-		downStroke.Color = Color3.new(1, 1, 1)
-		downStroke.Transparency = 0.65
+		releaseDown()
+	end
+end)
+
+UserInputService.TouchEnded:Connect(function(input)
+	if input == activeJumpInput then
+		releaseJump()
+	end
+	if input == activeDownInput then
+		releaseDown()
 	end
 end)
 
@@ -405,10 +477,10 @@ local function stopFly()
 	flying = false
 	goingUp = false
 	goingDown = false
-	activeJumpInput = nil
-	activeDownInput = nil
 	currentVelocity = Vector3.zero
 
+	releaseJump()
+	releaseDown()
 	unbindJumpButton()
 
 	if renderConn then
